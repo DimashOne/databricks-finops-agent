@@ -1,5 +1,5 @@
 // Package databricks is a small read-only client for the SQL Statement Execution API. It signs in with
-// the official SDK, so every sign-in method of the Databricks CLI and SDKs works.
+// the official SDK, so every sign-in method of the Databricks CLI and SDKs works, and GoogleOIDC in addition.
 package databricks
 
 import (
@@ -32,21 +32,29 @@ func Connect() (*Connection, error) {
 		return nil, errors.New("set DATABRICKS_HOST or DATABRICKS_CONFIG_PROFILE to choose the Databricks workspace")
 	}
 	return &Connection{open: func() (string, func(*http.Request) error, error) {
-		cfg := &config.Config{HTTPTimeoutSeconds: 30, RetryTimeoutSeconds: 30}
-		if err := cfg.EnsureResolved(); err != nil {
-			return "", nil, signInError(err)
-		}
-		host, err := policy.WorkspaceHost(cfg.Host)
-		if err != nil {
+		return open(&config.Config{HTTPTimeoutSeconds: 30, RetryTimeoutSeconds: 30})
+	}}, nil
+}
+
+func open(cfg *config.Config) (string, func(*http.Request) error, error) {
+	if err := cfg.EnsureResolved(); err != nil {
+		return "", nil, signInError(err)
+	}
+	host, err := policy.WorkspaceHost(cfg.Host)
+	if err != nil {
+		return "", nil, err
+	}
+	if cfg.AuthType == GoogleOIDC {
+		if cfg.Credentials, err = googleStrategy(cfg, host); err != nil {
 			return "", nil, err
 		}
-		return host, func(r *http.Request) error {
-			if err := cfg.Authenticate(r); err != nil {
-				return signInError(err)
-			}
-			return nil
-		}, nil
-	}}, nil
+	}
+	return host, func(r *http.Request) error {
+		if err := cfg.Authenticate(r); err != nil {
+			return signInError(err)
+		}
+		return nil
+	}, nil
 }
 
 // signInError drops the configuration dump that the SDK appends: errors reach the model and the browser.

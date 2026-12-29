@@ -5,6 +5,7 @@ go 1.27.5
 require (
 	cel.dev/cel-go v0.33.5
 	cloud.google.com/go/auth v0.24.8
+	cloud.google.com/go/compute/metadata v0.10.0
 	github.com/databricks/databricks-sdk-go v0.217.0
 	github.com/google/uuid v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
@@ -20,7 +21,6 @@ require (
 	cel.dev/expr v0.25.3 // indirect
 	cloud.google.com/go v0.123.0 // indirect
 	cloud.google.com/go/auth/oauth2adapt v0.3.1 // indirect
-	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/anthropics/anthropic-sdk-go v1.84.0 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect

@@ -52,9 +52,38 @@ two grants out if that is still too much; only the check for idle warehouses is 
 ## 3. Sign-in without a stored secret
 
 Prefer workload identity federation: the service principal trusts tokens of your platform, and there is no secret to
-rotate. Set `DATABRICKS_HOST`, `DATABRICKS_CLIENT_ID`, and `DATABRICKS_AUTH_TYPE=file-oidc` with
-`DATABRICKS_OIDC_TOKEN_FILEPATH`, or `env-oidc` with `DATABRICKS_OIDC_TOKEN_ENV`. If your platform cannot give such a token,
-use an OAuth secret in `DATABRICKS_CLIENT_SECRET` from a secret manager. Do not use personal access tokens.
+rotate. Set `DATABRICKS_HOST`, `DATABRICKS_CLIENT_ID` (the application ID) and `DATABRICKS_AUTH_TYPE`:
+
+| `DATABRICKS_AUTH_TYPE` | Token of the platform |
+|---|---|
+| `google-oidc` | Service account attached to Cloud Run, GKE or Compute Engine, from the metadata server |
+| `file-oidc` | File named by `DATABRICKS_OIDC_TOKEN_FILEPATH` |
+| `env-oidc` | Variable named by `DATABRICKS_OIDC_TOKEN_ENV` |
+
+If your platform cannot give such a token, use an OAuth secret in `DATABRICKS_CLIENT_SECRET` from a secret manager. Do not
+use personal access tokens.
+
+### Google Cloud
+
+An account admin lets the service principal trust one Google service account:
+
+```bash
+gcloud iam service-accounts describe SERVICE_ACCOUNT_EMAIL --format='value(uniqueId)'
+
+databricks account service-principal-federation-policy create SERVICE_PRINCIPAL_ID --policy-id finops-agent --json '{
+  "oidc_policy": {
+    "issuer": "https://accounts.google.com",
+    "subject": "UNIQUE_ID",
+    "audiences": ["https://WORKSPACE_HOST/oidc/v1/token"]
+  }
+}'
+```
+
+- `SERVICE_PRINCIPAL_ID` is the numeric ID, not the application ID.
+- `subject` is the numeric unique ID, not the email. A service account that is created again gets a new one.
+- Always set `audiences`: without it Databricks expects the account ID. The agent asks for the value above. To use another
+  one, set it in the policy and in `DATABRICKS_TOKEN_AUDIENCE`.
+- Use a separate service account for the agent. Every workload that runs as it can sign in as the service principal.
 
 ## What leaves Databricks
 
