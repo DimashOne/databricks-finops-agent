@@ -40,7 +40,7 @@ export DATABRICKS_WAREHOUSE_ID=WAREHOUSE_ID   # runs and pays for the queries
 ./bin/dbx-finops ask "What changed most in the last 30 days?"
 ```
 
-[docs/access.md](docs/access.md) describes the identity, the grants and the sign-in for a server.
+[docs/access.md](docs/access.md) describes the identity, the grants and the sign-in for a server, and [docs/cloud-run.md](docs/cloud-run.md) a server on Cloud Run.
 
 ### MCP
 
