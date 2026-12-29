@@ -28,14 +28,10 @@ func googleStrategy(cfg *config.Config, host string) (config.CredentialsStrategy
 		return nil, errors.New("set DATABRICKS_CLIENT_ID to the application ID of the service principal for DATABRICKS_AUTH_TYPE=" + GoogleOIDC)
 	}
 	endpoint := host + "/oidc/v1/token"
-	audience := cfg.TokenAudience
-	if audience == "" {
-		audience = endpoint
-	}
 	exchange := oidc.DatabricksOIDCTokenSourceConfig{
 		ClientID: cfg.ClientID,
 		Host:     host,
-		Audience: audience,
+		Audience: cfg.TokenAudience, // when empty, the SDK asks for the token endpoint
 		TokenEndpointProvider: func(context.Context) (*u2m.OAuthAuthorizationServer, error) {
 			return &u2m.OAuthAuthorizationServer{TokenEndpoint: endpoint}, nil
 		},

@@ -1,6 +1,7 @@
 package databricks
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -34,7 +35,10 @@ func metadataServer(t *testing.T, status int, audience string) *int {
 func googleConfig(t *testing.T, exchange roundTrip) *config.Config {
 	t.Helper()
 	t.Setenv("DATABRICKS_CONFIG_FILE", t.TempDir()+"/none")
-	return &config.Config{Host: testHost, ClientID: testClientID, AuthType: GoogleOIDC, HTTPTransport: exchange}
+	return &config.Config{
+		Host: testHost, ClientID: testClientID, AuthType: GoogleOIDC, HTTPTransport: exchange,
+		HostMetadataResolver: func(context.Context, string) (*config.HostMetadata, error) { return nil, nil },
+	}
 }
 
 func signedRequest(t *testing.T, cfg *config.Config) (*http.Request, error) {
@@ -48,18 +52,11 @@ func signedRequest(t *testing.T, cfg *config.Config) (*http.Request, error) {
 }
 
 func TestGoogleTokenIsExchangedOnce(t *testing.T) {
-	for name, override := range map[string]string{"default audience": "", "own audience": "finops"} {
-		t.Run(name, func(t *testing.T) {
-			want := testHost + "/oidc/v1/token"
-			if override != "" {
-				want = override
-			}
+	for override, want := range map[string]string{"": testHost + "/oidc/v1/token", "finops": "finops"} {
+		t.Run("audience "+want, func(t *testing.T) {
 			metadataCalls := metadataServer(t, http.StatusOK, want)
 			exchanges := 0
 			cfg := googleConfig(t, func(r *http.Request) (int, any) {
-				if strings.HasPrefix(r.URL.Path, "/.well-known/") {
-					return http.StatusNotFound, obj{}
-				}
 				exchanges++
 				if r.Method != http.MethodPost || r.URL.String() != testHost+"/oidc/v1/token" {
 					t.Errorf("unexpected request %s %s", r.Method, r.URL)
@@ -100,9 +97,7 @@ func TestGoogleTokenIsExchangedOnce(t *testing.T) {
 func TestGoogleSignInErrors(t *testing.T) {
 	noExchange := func(t *testing.T) roundTrip {
 		return func(r *http.Request) (int, any) {
-			if !strings.HasPrefix(r.URL.Path, "/.well-known/") {
-				t.Errorf("unexpected request %s", r.URL)
-			}
+			t.Errorf("unexpected request %s", r.URL)
 			return http.StatusNotFound, obj{}
 		}
 	}

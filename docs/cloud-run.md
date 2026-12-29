@@ -22,7 +22,7 @@ The container listens on port 8080 and runs as a non-root user.
 | Max instances | 1 | Chat history, uploads and reports are kept in memory |
 | Memory | 2 GiB | Uploaded files (up to about 400 MB in total) and query results are kept in memory |
 | Request timeout | 600 s | One answer can take several tool calls |
-| Service account | A dedicated one | It signs in to Databricks, so nothing else may run as it |
+| Service account | A dedicated one | See [access.md](access.md#google-cloud) |
 | Outbound network | HTTPS to the workspace host | The Databricks API is a public address, or Private Service Connect if you use it |
 
 A new revision or a scale to zero clears chat history and files.

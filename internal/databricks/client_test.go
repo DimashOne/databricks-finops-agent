@@ -128,7 +128,7 @@ func TestFailedReadOfASharedTableIsRepeated(t *testing.T) {
 	}
 }
 
-func TestQueryAbandonedDuringSubmissionIsCanceled(t *testing.T) {
+func TestAbandonedQueryIsCanceled(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	var calls []string
 	c := testClient(func(r *http.Request) (int, any) {
@@ -150,22 +150,6 @@ func TestQueryAbandonedDuringSubmissionIsCanceled(t *testing.T) {
 	calls = nil
 	if _, err := c.Query(ctx, "SELECT 1", nil, 1); !errors.Is(err, context.Canceled) || len(calls) != 0 {
 		t.Errorf("nothing may be sent for a caller who has left: %v, %v", calls, err)
-	}
-}
-
-func TestAbandonedQueryIsCanceled(t *testing.T) {
-	ctx, stop := context.WithCancel(context.Background())
-	canceled := false
-	c := testClient(func(r *http.Request) (int, any) {
-		if strings.HasSuffix(r.URL.Path, "/cancel") {
-			canceled = true
-			return 200, obj{}
-		}
-		stop()
-		return 200, answer("RUNNING", 0)
-	})
-	if _, err := c.Query(ctx, "SELECT 1", nil, 1); !errors.Is(err, context.Canceled) || !canceled {
-		t.Errorf("err = %v, canceled = %v", err, canceled)
 	}
 }
 

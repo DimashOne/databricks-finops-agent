@@ -65,7 +65,7 @@ func TestArtifactStoreChartsScriptsAndReports(t *testing.T) {
 	defer xl.Close()
 	val, err := xl.GetCellValue("Services", "A2")
 	if err != nil || val != "SQL" {
-		t.Fatalf("got cell A2=%q err=%v, want Vertex AI", val, err)
+		t.Fatalf("got cell A2=%q err=%v, want SQL", val, err)
 	}
 }
 

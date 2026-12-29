@@ -213,8 +213,9 @@ func (c *Client) run(ctx context.Context, sql string, params []Param, maxRows in
 // wait polls a statement until it ends.
 func (c *Client) wait(ctx context.Context, st *statement) error {
 	id := st.ID
-	for st.Status.State == "PENDING" || st.Status.State == "RUNNING" {
-		if err := c.sleep(ctx, 1); err != nil {
+	for polls := 0; st.Status.State == "PENDING" || st.Status.State == "RUNNING"; polls++ {
+		// Long queries and warehouse starts are polled less often: from every second down to every five.
+		if err := c.sleep(ctx, min(1+polls/10, 5)); err != nil {
 			return fmt.Errorf("stopped waiting for the query, for at most %s: %w", queryTimeout, err)
 		}
 		next := statement{}
