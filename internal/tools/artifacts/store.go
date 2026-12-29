@@ -126,12 +126,13 @@ type ChartPoint struct {
 }
 
 type ChartInput struct {
-	Type       string       `json:"type" jsonschema:"Chart type: bar, horizontal_bar, line, pie, treemap. A pie with more than 9 points shows the 8 largest and adds up the rest as Other"`
-	Title      string       `json:"title" jsonschema:"Short chart title"`
-	SeriesName string       `json:"series_name" jsonschema:"Series label, e.g. 'Monthly Cost (USD)'"`
-	XAxisName  string       `json:"x_axis_name,omitempty"`
-	YAxisName  string       `json:"y_axis_name,omitempty"`
-	Data       []ChartPoint `json:"data" jsonschema:"Ordered data points (1 to 100 items)"`
+	Type       string `json:"type" jsonschema:"Chart type: bar, horizontal_bar, line, pie, treemap. A pie with more than 9 points shows the 8 largest and adds up the rest as Other"`
+	Title      string `json:"title" jsonschema:"Short chart title"`
+	SeriesName string `json:"series_name" jsonschema:"Series label, e.g. 'Monthly Cost (USD)'"`
+	// Named by content: a horizontal bar chart has the categories on the vertical axis.
+	CategoryAxis string       `json:"category_axis_name,omitempty" jsonschema:"What the points are, e.g. Day. Not shown on a horizontal_bar"`
+	ValueAxis    string       `json:"value_axis_name,omitempty" jsonschema:"What the values are, with the unit, e.g. Cost (USD)"`
+	Data         []ChartPoint `json:"data" jsonschema:"Ordered data points (1 to 100 items)"`
 }
 
 func (s *Store) CreateChart(sessionID string, in ChartInput) (*Artifact, error) {
@@ -153,11 +154,11 @@ func (s *Store) CreateChart(sessionID string, in ChartInput) (*Artifact, error) 
 
 	switch chartType {
 	case "bar", "line":
-		opt["xAxis"] = map[string]any{"type": "category", "data": names, "name": in.XAxisName}
-		opt["yAxis"] = map[string]any{"type": "value", "name": in.YAxisName, "axisLabel": map[string]any{"hideOverlap": true}}
+		opt["xAxis"] = map[string]any{"type": "category", "data": names, "name": in.CategoryAxis}
+		opt["yAxis"] = map[string]any{"type": "value", "name": in.ValueAxis, "axisLabel": map[string]any{"hideOverlap": true}}
 		opt["series"] = []map[string]any{{"name": in.SeriesName, "type": chartType, "data": values, "smooth": chartType == "line"}}
 	case "horizontal_bar":
-		opt["xAxis"] = map[string]any{"type": "value", "name": in.XAxisName, "nameLocation": "middle", "nameGap": 32, "axisLabel": map[string]any{"hideOverlap": true}}
+		opt["xAxis"] = map[string]any{"type": "value", "name": in.ValueAxis, "nameLocation": "middle", "nameGap": 32, "axisLabel": map[string]any{"hideOverlap": true}}
 		opt["yAxis"] = map[string]any{"type": "category", "data": names, "inverse": true, "axisLabel": map[string]any{"interval": 0}}
 		opt["series"] = []map[string]any{{"name": in.SeriesName, "type": "bar", "data": values}}
 	case "pie":

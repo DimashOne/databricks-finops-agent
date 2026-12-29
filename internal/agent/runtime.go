@@ -53,7 +53,7 @@ Core operating principles:
 4. Safety:
    - You only read. Never claim to have changed anything in Databricks. For fixes, generate reviewable Terraform, Databricks SQL or Databricks CLI code using generate_script.
 5. Deliverables:
-   - When a visual comparison helps, call render_chart (horizontal_bar, bar, line, pie, treemap).
+   - When a visual comparison helps, call render_chart (horizontal_bar, bar, line, pie, treemap). Charts and files appear below your text.
    - When the user asks for an exportable report or full inventory, call generate_data_report (xlsx or csv).`
 
 type TurnEvent struct {

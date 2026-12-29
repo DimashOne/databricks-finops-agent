@@ -128,6 +128,31 @@ func TestFailedReadOfASharedTableIsRepeated(t *testing.T) {
 	}
 }
 
+func TestQueryAbandonedDuringSubmissionIsCanceled(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	var calls []string
+	c := testClient(func(r *http.Request) (int, any) {
+		calls = append(calls, r.URL.Path)
+		if len(calls) == 1 {
+			stop() // the caller leaves while the server holds the request
+			if r.Context().Err() != nil {
+				t.Error("the submission was cut off, so the statement ID is lost")
+			}
+		}
+		return 200, answer("RUNNING", 0)
+	})
+	if _, err := c.Query(ctx, "SELECT 1", nil, 1); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v", err)
+	}
+	if len(calls) != 2 || calls[1] != "/api/2.0/sql/statements/id-1/cancel" {
+		t.Errorf("calls %v", calls)
+	}
+	calls = nil
+	if _, err := c.Query(ctx, "SELECT 1", nil, 1); !errors.Is(err, context.Canceled) || len(calls) != 0 {
+		t.Errorf("nothing may be sent for a caller who has left: %v, %v", calls, err)
+	}
+}
+
 func TestAbandonedQueryIsCanceled(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	canceled := false

@@ -21,7 +21,8 @@ import (
 const (
 	// maxResponseBytes bounds one HTTP response; Databricks aborts inline results above 25 MiB.
 	maxResponseBytes = 64 << 20
-	serverWait       = 30 * time.Second
+	serverWait       = 5 * time.Second // the shortest wait of the API: a caller who leaves is noticed only after it
+	requestTimeout   = serverWait + 30*time.Second
 	queryTimeout     = 6 * time.Minute // a stopped classic warehouse needs several minutes to start
 	cancelTimeout    = 10 * time.Second
 	attempts         = 4
@@ -188,7 +189,13 @@ func (c *Client) Query(ctx context.Context, sql string, params []Param, maxRows 
 // run submits a statement and waits until it ends.
 func (c *Client) run(ctx context.Context, sql string, params []Param, maxRows int) (statement, error) {
 	var st statement
-	err := c.do(ctx, http.MethodPost, statements, map[string]any{
+	if err := ctx.Err(); err != nil {
+		return st, err
+	}
+	// Without the statement ID nothing can be canceled, so the submission ends even if the caller leaves.
+	submit, stop := context.WithTimeout(context.WithoutCancel(ctx), requestTimeout)
+	defer stop()
+	err := c.do(submit, http.MethodPost, statements, map[string]any{
 		"warehouse_id": c.WarehouseID, "statement": sql, "parameters": params,
 		"wait_timeout": fmt.Sprintf("%ds", int(serverWait.Seconds())), "on_wait_timeout": "CONTINUE",
 		"disposition": "INLINE", "format": "JSON_ARRAY", "row_limit": maxRows,
@@ -302,7 +309,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	if err != nil {
 		return err
 	}
-	httpClient := &http.Client{Transport: c.Transport, Timeout: serverWait + 30*time.Second, CheckRedirect: noRedirect}
+	httpClient := &http.Client{Transport: c.Transport, Timeout: requestTimeout, CheckRedirect: noRedirect}
 	for try := 1; ; try++ {
 		req, err := http.NewRequestWithContext(ctx, method, host+path, bytes.NewReader(body))
 		if err != nil {

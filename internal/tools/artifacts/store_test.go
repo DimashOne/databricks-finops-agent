@@ -17,11 +17,11 @@ func TestArtifactStoreChartsScriptsAndReports(t *testing.T) {
 
 	ch, err := store.CreateChart("sess-a", ChartInput{
 		Type:       "horizontal_bar",
-		Title:      "Top GCP Services",
+		Title:      "Top products",
 		SeriesName: "Monthly USD",
 		Data: []ChartPoint{
-			{Name: "Vertex AI", Value: 7890.4},
-			{Name: "Compute Engine", Value: 7270.0},
+			{Name: "SQL", Value: 7890.4},
+			{Name: "JOBS", Value: 7270.0},
 		},
 	})
 	if err != nil {
@@ -33,8 +33,8 @@ func TestArtifactStoreChartsScriptsAndReports(t *testing.T) {
 
 	sc, err := store.CreateScript("sess-a", ScriptInput{
 		Language:    "terraform",
-		Description: "Add FinOps labels to GKE cluster",
-		Content:     "resource \"google_container_cluster\" \"primary\" {}\n",
+		Description: "Stop the warehouse sooner",
+		Content:     "resource \"databricks_sql_endpoint\" \"main\" {}\n",
 	})
 	if err != nil {
 		t.Fatalf("CreateScript failed: %v", err)
@@ -51,7 +51,7 @@ func TestArtifactStoreChartsScriptsAndReports(t *testing.T) {
 				Name:    "Services",
 				Notes:   "FOCUS export sample",
 				Columns: []string{"Service", "USD"},
-				Rows:    [][]any{{"Vertex AI", 7890.4}, {"BigQuery", 4510.0}},
+				Rows:    [][]any{{"SQL", 7890.4}, {"APPS", 4510.0}},
 			},
 		},
 	})
@@ -64,7 +64,7 @@ func TestArtifactStoreChartsScriptsAndReports(t *testing.T) {
 	}
 	defer xl.Close()
 	val, err := xl.GetCellValue("Services", "A2")
-	if err != nil || val != "Vertex AI" {
+	if err != nil || val != "SQL" {
 		t.Fatalf("got cell A2=%q err=%v, want Vertex AI", val, err)
 	}
 }
@@ -97,11 +97,14 @@ func TestOldReportsMakeRoom(t *testing.T) {
 	}
 }
 
-func TestValueAxisLabelsDoNotOverlap(t *testing.T) {
+func TestValueAxis(t *testing.T) {
 	for chartType, axis := range map[string]string{"bar": "yAxis", "line": "yAxis", "horizontal_bar": "xAxis"} {
-		art, err := NewStore().CreateChart("session", ChartInput{Type: chartType, Data: []ChartPoint{{Name: "a", Value: 1}}})
+		art, err := NewStore().CreateChart("session", ChartInput{Type: chartType, CategoryAxis: "Product", ValueAxis: "USD", Data: []ChartPoint{{Name: "a", Value: 1}}})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if name := art.ChartOption[axis].(map[string]any)["name"]; name != "USD" {
+			t.Errorf("%s: %s is named %v", chartType, axis, name)
 		}
 		label, _ := art.ChartOption[axis].(map[string]any)["axisLabel"].(map[string]any)
 		if label["hideOverlap"] != true {

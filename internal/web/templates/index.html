@@ -8,6 +8,7 @@
   <script nonce="{{.Nonce}}" src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js" integrity="sha384-H+hy9ULve6xfxRkWIh/YOtvDdpXgV2fmAGQkIDTxIgZwNoaoBal14Di2YTMR6MzR" crossorigin="anonymous"></script>
   <style>
     :root {
+      color-scheme: dark;
       --bg: #0b1020;
       --panel: #121a2f;
       --panel-2: #18233f;
@@ -106,6 +107,8 @@
       gap: 10px;
     }
     .starter {
+      display: flex;
+      flex-direction: column;
       text-align: left;
       background: var(--panel);
       border: 1px solid var(--border);
@@ -186,6 +189,7 @@
       font-size: 13px;
     }
     .artifact-card a {
+      white-space: nowrap;
       color: var(--accent-2);
       text-decoration: none;
       font-weight: 600;
