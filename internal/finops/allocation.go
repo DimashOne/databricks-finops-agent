@@ -126,13 +126,10 @@ func (t *tally) display() string {
 // Allocate attributes every row to a value of tagKey. Cost without that tag stays in an explicit
 // unallocated bucket and is never spread over the tagged owners. Tags are part of each billing
 // row, so a tag change in mid-period is split correctly.
-func Allocate(rows []CostRow, tagKey string, recommended []string) (AllocationResult, error) {
+func Allocate(rows []CostRow, tagKey string) (AllocationResult, error) {
 	tagKey = strings.TrimSpace(tagKey)
 	if normKey(tagKey) == "" {
 		return AllocationResult{}, fmt.Errorf("tag key is required")
-	}
-	if len(recommended) == 0 {
-		recommended = RecommendedTags
 	}
 	res := AllocationResult{TagKey: tagKey}
 	owners, keys := map[string]*tally{}, map[string]*tally{}
@@ -213,7 +210,7 @@ func Allocate(rows []CostRow, tagKey string, recommended []string) (AllocationRe
 		a, b := res.Inventory[i], res.Inventory[j]
 		return a.Cost > b.Cost || a.Cost == b.Cost && a.Key < b.Key
 	})
-	for _, k := range recommended {
+	for _, k := range RecommendedTags {
 		res.Recommended = append(res.Recommended, coverage(k, normKey(k)))
 	}
 

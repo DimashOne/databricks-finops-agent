@@ -58,6 +58,14 @@ export DATABRICKS_WAREHOUSE_ID=WAREHOUSE_ID   # runs and pays for the queries
 - Virtual machines, disks and network of classic compute are on the bill of the cloud provider, not here. Databricks usage bought through a cloud marketplace is on both: do not add them.
 - Billing data covers the whole account. Names and waste checks cover only the region of the SQL warehouse.
 
+## Good to know
+
+- The text is written by an AI model and can have small mistakes. The figures in tool results are computed in code: if the text and a table do not match, check the evidence panel or run the matching `analyze` command.
+- Every open page is its own chat, and a reload starts a new one. Uploaded files are shared by all pages of one browser.
+- Behind Identity-Aware Proxy, one person can have two answers running at once and send about 60 questions an hour. Other people are not affected.
+- An uploaded file can have up to 25 MiB. Parquet files need Snappy, Gzip or Zstandard compression, or none.
+- Chats, files and reports are kept in memory for up to a day. A restart removes them.
+
 ## Safety
 
 - The model never writes SQL. All queries are fixed templates with parameters, and a second check allows one `SELECT` only.
@@ -65,6 +73,7 @@ export DATABRICKS_WAREHOUSE_ID=WAREHOUSE_ID   # runs and pays for the queries
 - A query is canceled after six minutes and refused above a row limit. Equal queries are answered from memory for ten minutes.
 - A workspace must be named. The default CLI profile is never used silently.
 - The server has no login of its own. With live data it listens only on this machine, or behind Google Identity-Aware Proxy with `FINOPS_IAP_AUDIENCE`. Other sign-in proxies are not supported yet.
+- `--allow-unauthenticated` opens a server without live data to everyone who can reach it, and they use the model at your cost. Limits then count per address. Use it only in a trusted network.
 - Everyone who can open the server sees all cost that its Databricks identity can read.
 
 ## Development

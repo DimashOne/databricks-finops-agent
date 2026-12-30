@@ -1,8 +1,10 @@
 package mcpserver
 
 import (
+	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"strings"
@@ -92,6 +94,7 @@ func NewServer(version string, live *costdata.Live) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "eval_cel",
 		Description: "Evaluate a deterministic CEL FinOps calculation or filter over JSON data.",
+		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in celArgs) (*mcp.CallToolResult, celOut, error) {
 		res, err := query.EvalJSON(ctx, in.Expression, in.DataJSON)
 		return nil, celOut{Result: res}, err
@@ -100,6 +103,7 @@ func NewServer(version string, live *costdata.Live) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "query_demo_billing",
 		Description: "Query the built-in synthetic Databricks billing dataset (filter, group_by, aggregations, sort) to explore FinOps insights without a workspace.",
+		Annotations: readOnly,
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in uploads.QueryInput) (*mcp.CallToolResult, *uploads.QueryOutput, error) {
 		if demoDS == nil {
 			return nil, nil, fmt.Errorf("demo dataset unavailable")
@@ -119,6 +123,7 @@ func NewServer(version string, live *costdata.Live) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "get_finops_playbook",
 		Description: "List or read the embedded Databricks cost playbooks.",
+		Annotations: readOnly,
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in skillArgs) (*mcp.CallToolResult, skillOut, error) {
 		avail := skills.Names()
 		name := strings.TrimSpace(in.Name)
@@ -139,8 +144,29 @@ func RunStdio(ctx context.Context, srv *mcp.Server) error {
 	return srv.Run(ctx, &mcp.StdioTransport{})
 }
 
+// HTTPHandler takes one call per request. The protocol dropped batches, and one batch could start
+// thousands of billed queries while it counts as a single request.
 func HTTPHandler(srv *mcp.Server) http.Handler {
-	return mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
+	h := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
 		return srv
 	}, &mcp.StreamableHTTPOptions{Stateless: true}) // no session to keep, or to share between users
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := bufio.NewReader(r.Body)
+		for {
+			c, err := body.ReadByte()
+			if err != nil || !strings.ContainsRune(" \t\r\n", rune(c)) {
+				if c == '[' {
+					http.Error(w, "send one call per request: batches are not supported", http.StatusBadRequest)
+					return
+				}
+				_ = body.UnreadByte()
+				break
+			}
+		}
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{body, r.Body}
+		h.ServeHTTP(w, r)
+	})
 }

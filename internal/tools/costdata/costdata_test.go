@@ -3,6 +3,9 @@ package costdata
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -275,6 +278,9 @@ func TestWaste(t *testing.T) {
 	if w.Examined != 4 || w.Total != 2 || w.Findings[0].Entity != "warehouse/11/never" || w.Findings[1].Entity != "warehouse/11/late" {
 		t.Fatalf("got %+v", w)
 	}
+	if w.Counts["never_stops"] != 1 || w.Counts["stops_late"] != 1 || w.Counts["mostly_idle"] != 1 || len(w.Findings[1].Problems) != 2 {
+		t.Errorf("problems must be counted by kind: %+v", w)
+	}
 	if e := w.Findings[1].Evidence; e["query_share_pct_at_most"] != .5 || e["cost_of_hours_without_queries"] != 60 || w.Findings[1].CostInScope != 100 {
 		t.Errorf("evidence %+v", e)
 	}
@@ -408,6 +414,42 @@ func TestBreakdownInputs(t *testing.T) {
 	} {
 		if _, err := svc.Breakdown(ctx, session, in); err == nil {
 			t.Errorf("%s must be rejected", name)
+		}
+	}
+}
+
+// A table that a query reads but the access check or the grants do not name would fail only in use.
+func TestAccessCoversEveryTableInTheQueries(t *testing.T) {
+	grants, err := os.ReadFile("../../../docs/access.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := regexp.MustCompile(`system\.[a-z_]+\.[a-z_]+`)
+	known := map[string]bool{}
+	for _, s := range systemTables {
+		known[s.name] = true
+	}
+	sources, err := filepath.Glob("*.go")
+	if err != nil || len(sources) < 5 {
+		t.Fatalf("sources: %v, %v", sources, err)
+	}
+	for _, file := range sources {
+		if file == "access.go" || strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range table.FindAllString(string(src), -1) {
+			if !known[name] {
+				t.Errorf("%s reads %s, which the access check does not know", file, name)
+			}
+		}
+	}
+	for name := range known {
+		if !strings.Contains(string(grants), "GRANT SELECT ON TABLE "+name) {
+			t.Errorf("docs/access.md has no grant for %s", name)
 		}
 	}
 }

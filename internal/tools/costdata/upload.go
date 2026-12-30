@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -51,16 +50,9 @@ func scalarText(v any) string {
 	switch v := v.(type) {
 	case nil, map[string]any, []any:
 		return ""
-	case float64:
-		return strconv.FormatFloat(v, 'f', -1, 64) // numeric IDs must not turn into 1e+11
 	default:
-		return strings.TrimSpace(fmt.Sprint(v))
+		return strings.TrimSpace(uploads.Text(v))
 	}
-}
-
-func number(v any) (float64, bool) {
-	f, ok := uploads.Number(v)
-	return f, ok && finops.Finite(f)
 }
 
 func rowDay(row map[string]any) (time.Time, bool) {
@@ -149,11 +141,12 @@ type uploadRows struct {
 }
 
 // fromDataset normalizes an uploaded file, optionally only for some workspaces. Rows without a usable day or cost are counted, not guessed.
-func fromDataset(ds *uploads.Dataset, costColumn string, workspaces []string) (uploadRows, error) {
+// Reading tags is slow, so it is done only on request.
+func fromDataset(ds *uploads.Dataset, costColumn string, workspaces []string, withTags bool) (uploadRows, error) {
 	out := uploadRows{costColumn: strings.TrimSpace(costColumn)}
 	hasCost := func(name string) bool {
 		for _, r := range ds.Rows {
-			if _, ok := number(field(r, name)); ok {
+			if _, ok := uploads.Number(field(r, name)); ok {
 				return true
 			}
 		}
@@ -171,7 +164,7 @@ func fromDataset(ds *uploads.Dataset, costColumn string, workspaces []string) (u
 	}
 	flat := flatTagColumns(ds.Columns)
 	for _, r := range ds.Rows {
-		cost, okCost := number(field(r, out.costColumn))
+		cost, okCost := uploads.Number(field(r, out.costColumn))
 		day, okDay := rowDay(r)
 		if !okCost || !okDay {
 			out.skipped++
@@ -182,12 +175,16 @@ func fromDataset(ds *uploads.Dataset, costColumn string, workspaces []string) (u
 		}
 		var dbus float64
 		if strings.EqualFold(text(r, []string{"usage_unit", "ConsumedUnit"}), "DBU") {
-			dbus, _ = number(firstPresent(r, "usage_quantity", "ConsumedQuantity"))
+			dbus, _ = uploads.Number(firstPresent(r, "usage_quantity", "ConsumedQuantity"))
+		}
+		var tags map[string]string
+		if withTags {
+			tags = rowTags(r, flat)
 		}
 		out.rows = append(out.rows, finops.CostRow{
 			Day: day, Cost: cost, DBUs: dbus, Currency: text(r, currencyColumns), Workspace: text(r, workspaceColumns),
 			Product: text(r, productColumns), SKU: text(r, skuColumns), Resource: text(r, resourceColumns),
-			ChargeType: chargeType(text(r, chargeColumns)), Tags: rowTags(r, flat),
+			ChargeType: chargeType(text(r, chargeColumns)), Tags: tags,
 		})
 	}
 	if out.skipped == len(ds.Rows) {

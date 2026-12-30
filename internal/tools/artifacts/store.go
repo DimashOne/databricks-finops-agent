@@ -14,15 +14,15 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/xuri/excelize/v2"
 )
 
 const (
 	ArtifactTTL = 24 * time.Hour
 
-	// For all users together. The oldest files go first.
+	// For all users together. The oldest files of whoever has the most go first.
 	maxArtifacts      = 500
 	maxArtifactMemory = 100 << 20
 )
@@ -60,7 +60,7 @@ func NewStore() *Store {
 }
 
 func (s *Store) create(a *Artifact) *Artifact {
-	a.ID = string(a.Kind) + "_" + uuid.NewString()[:8]
+	a.ID = string(a.Kind) + "_" + uuid.NewV4().String()[:8]
 	a.SizeBytes = len(a.Data)
 	a.CreatedAt = time.Now().UTC()
 	return s.put(a)
@@ -70,21 +70,34 @@ func (s *Store) put(a *Artifact) *Artifact {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.items[a.ID] = a
-	for total := s.dropExpired(); len(s.items) > maxArtifacts || total > maxArtifactMemory; {
-		oldest := a
+	total := s.dropExpired()
+	used := map[string]int{}
+	for _, item := range s.items {
+		used[item.SessionID] += item.share()
+	}
+	for len(s.items) > maxArtifacts || total > maxArtifactMemory {
+		var oldest *Artifact
 		for _, item := range s.items {
-			if item.CreatedAt.Before(oldest.CreatedAt) {
+			if item == a {
+				continue
+			}
+			if oldest == nil || used[item.SessionID] > used[oldest.SessionID] ||
+				used[item.SessionID] == used[oldest.SessionID] && item.CreatedAt.Before(oldest.CreatedAt) {
 				oldest = item
 			}
 		}
-		if oldest == a {
+		if oldest == nil {
 			break
 		}
 		total -= oldest.SizeBytes
+		used[oldest.SessionID] -= oldest.share()
 		delete(s.items, oldest.ID)
 	}
 	return a
 }
+
+// share is the part of both limits that one file takes.
+func (a *Artifact) share() int { return a.SizeBytes + maxArtifactMemory/maxArtifacts }
 
 func (s *Store) dropExpired() (total int) {
 	for id, a := range s.items {
@@ -106,18 +119,6 @@ func (s *Store) Get(sessionID, id string) (*Artifact, bool) {
 		return nil, false
 	}
 	return a, true
-}
-
-func (s *Store) ListBySession(sessionID string) []*Artifact {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	var out []*Artifact
-	for _, a := range s.items {
-		if a.SessionID == sessionID && time.Since(a.CreatedAt) <= ArtifactTTL {
-			out = append(out, a)
-		}
-	}
-	return out
 }
 
 type ChartPoint struct {
@@ -312,13 +313,49 @@ type ReportInput struct {
 // csvText keeps a spreadsheet from running text as a formula: names and tags in billing data are
 // written by other people. Plain numbers stay as they are.
 func csvText(s string) string {
-	if s == "" || !strings.ContainsRune("=+-@\t\r", rune(s[0])) {
-		return s
-	}
 	if _, err := strconv.ParseFloat(s, 64); err == nil {
 		return s
 	}
-	return "'" + s
+	return formulaRe.ReplaceAllString(s, "$1'$2")
+}
+
+// Some spreadsheets also split a line at semicolons or tabs, so a formula can start inside a cell.
+var formulaRe = regexp.MustCompile(`((?:^|[;\t\r\n])\s*)([=+\-@])`)
+
+func csvCell(cell any) string {
+	switch v := cell.(type) {
+	case nil:
+		return ""
+	case string:
+		return csvText(v)
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	}
+	return csvText(fmt.Sprint(cell))
+}
+
+const notesSheet = "Notes"
+
+// sheetName makes a name that Excel accepts and no other sheet has. Excel ignores case in names.
+func sheetName(name string, used map[string]bool) string {
+	name = strings.Trim(strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`:\/?*[]`, r) {
+			return '-'
+		}
+		return r
+	}, name), "' ")
+	runes := []rune(cmp.Or(name, "Sheet"))
+	for i := 1; ; i++ {
+		suffix := ""
+		if i > 1 {
+			suffix = fmt.Sprintf(" (%d)", i)
+		}
+		unique := string(runes[:min(len(runes), 31-len(suffix))]) + suffix
+		if key := strings.ToLower(unique); !used[key] {
+			used[key] = true
+			return unique
+		}
+	}
 }
 
 func (s *Store) CreateDataReport(sessionID string, in ReportInput) (*Artifact, error) {
@@ -351,11 +388,7 @@ func (s *Store) CreateDataReport(sessionID string, in ReportInput) (*Artifact, e
 		for _, r := range sh.Rows {
 			rec := make([]string, len(r))
 			for i, cell := range r {
-				if text, ok := cell.(string); ok {
-					rec[i] = csvText(text)
-				} else {
-					rec[i] = fmt.Sprint(cell)
-				}
+				rec[i] = csvCell(cell)
 			}
 			if err := w.Write(rec); err != nil {
 				return nil, err
@@ -370,6 +403,8 @@ func (s *Store) CreateDataReport(sessionID string, in ReportInput) (*Artifact, e
 	case "xlsx":
 		f := excelize.NewFile()
 		defer f.Close()
+		var err error
+		used := map[string]bool{strings.ToLower(notesSheet): true}
 		var notes [][]any
 		notes = append(notes, []any{"Report", in.Title}, []any{"Generated UTC", time.Now().UTC().Format(time.RFC3339)})
 
@@ -378,33 +413,34 @@ func (s *Store) CreateDataReport(sessionID string, in ReportInput) (*Artifact, e
 			if name == "" {
 				name = fmt.Sprintf("Sheet%d", idx+1)
 			}
-			if len(name) > 31 {
-				name = name[:31]
-			}
+			name = sheetName(name, used)
 			if idx == 0 {
-				_ = f.SetSheetName("Sheet1", name)
+				err = f.SetSheetName("Sheet1", name)
 			} else {
-				_, _ = f.NewSheet(name)
+				_, err = f.NewSheet(name)
 			}
-			headers := make([]any, len(sh.Columns))
-			for i, c := range sh.Columns {
-				headers[i] = c
+			if err != nil {
+				return nil, err
 			}
-			_ = f.SetSheetRow(name, "A1", &headers)
+			if err := f.SetSheetRow(name, "A1", &sh.Columns); err != nil {
+				return nil, err
+			}
 			for rIdx, row := range sh.Rows {
-				cell, _ := excelize.CoordinatesToCellName(1, rIdx+2)
-				cp := row
-				_ = f.SetSheetRow(name, cell, &cp)
+				if err := f.SetSheetRow(name, fmt.Sprintf("A%d", rIdx+2), &row); err != nil {
+					return nil, err
+				}
 			}
 			if sh.Notes != "" {
 				notes = append(notes, []any{name, sh.Notes})
 			}
 		}
-		_, _ = f.NewSheet("Notes")
+		if _, err := f.NewSheet(notesSheet); err != nil {
+			return nil, err
+		}
 		for rIdx, nr := range notes {
-			cell, _ := excelize.CoordinatesToCellName(1, rIdx+1)
-			cp := nr
-			_ = f.SetSheetRow("Notes", cell, &cp)
+			if err := f.SetSheetRow(notesSheet, fmt.Sprintf("A%d", rIdx+1), &nr); err != nil {
+				return nil, err
+			}
 		}
 		var buf bytes.Buffer
 		if err := f.Write(&buf); err != nil {

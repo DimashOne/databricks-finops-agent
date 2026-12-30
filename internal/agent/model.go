@@ -21,14 +21,9 @@ func NewLLM(ctx context.Context, cfg Config) (model.LLM, error) {
 		return nil, err
 	}
 
-	modelName := cfg.Model
-	if modelName == "" {
-		modelName = DefaultModel(cfg.Provider)
-	}
-
 	switch cfg.Provider {
 	case ProviderGemini:
-		return gemini.NewModel(ctx, modelName, geminiConfig(cfg))
+		return gemini.NewModel(ctx, cfg.Model, geminiConfig(cfg))
 
 	case ProviderOpenAI:
 		ocfg := &openaimodel.ClientConfig{
@@ -40,7 +35,7 @@ func NewLLM(ctx context.Context, cfg Config) (model.LLM, error) {
 		} else {
 			ocfg.API = openaimodel.APIResponses
 		}
-		return openaimodel.NewModel(ctx, modelName, ocfg)
+		return openaimodel.NewModel(ctx, cfg.Model, ocfg)
 
 	case ProviderAnthropic:
 		acfg := anthropicmodel.ClientConfig{
@@ -53,7 +48,7 @@ func NewLLM(ctx context.Context, cfg Config) (model.LLM, error) {
 		} else {
 			acfg.Backend = anthropicmodel.BackendAnthropic
 		}
-		return anthropicmodel.NewModel(ctx, modelName, acfg)
+		return anthropicmodel.NewModel(ctx, cfg.Model, acfg)
 
 	case ProviderDatabricks:
 		conn, err := databricks.Connect()
@@ -66,7 +61,7 @@ func NewLLM(ctx context.Context, cfg Config) (model.LLM, error) {
 		}
 		client := conn.HTTPClient()
 		client.Transport = plainContent{client.Transport}
-		return openaimodel.NewModel(ctx, modelName, &openaimodel.ClientConfig{
+		return openaimodel.NewModel(ctx, cfg.Model, &openaimodel.ClientConfig{
 			APIKey:     "unused", // the HTTP client signs each request with a fresh token
 			BaseURL:    host + gatewayPath,
 			HTTPClient: client,

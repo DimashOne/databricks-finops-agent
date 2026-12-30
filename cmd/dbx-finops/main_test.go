@@ -4,31 +4,28 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"databricks-finops-agent/internal/tools/costdata"
 )
 
 func TestLiveDataNeedsLoopbackOrIAP(t *testing.T) {
 	const audience = "/projects/1/locations/europe-west2/services/finops"
-	live := &costdata.Live{}
 	ok := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
 	for _, tc := range []struct {
 		addr, audience string
 		open           bool
-		src            *costdata.Live
+		private        bool
 		starts         bool
 		status         int // without an IAP assertion
 	}{
-		{"127.0.0.1:8080", "", false, live, true, 200},
-		{"0.0.0.0:8080", "", false, nil, false, 0},
-		{"0.0.0.0:8080", "", true, nil, true, 200},
-		{"0.0.0.0:8080", "", true, live, false, 0},
-		{"0.0.0.0:8080", "", false, live, false, 0},
-		{"0.0.0.0:8080", "not-an-audience", false, live, false, 0},
-		{"0.0.0.0:8080", audience, false, live, true, 401},
-		{"0.0.0.0:8080", audience, true, nil, true, 401},
+		{"127.0.0.1:8080", "", false, true, true, 200},
+		{"0.0.0.0:8080", "", false, false, false, 0},
+		{"0.0.0.0:8080", "", true, false, true, 200},
+		{"0.0.0.0:8080", "", true, true, false, 0},
+		{"0.0.0.0:8080", "", false, true, false, 0},
+		{"0.0.0.0:8080", "not-an-audience", false, true, false, 0},
+		{"0.0.0.0:8080", audience, false, true, true, 401},
+		{"0.0.0.0:8080", audience, true, false, true, 401},
 	} {
-		h, err := protect(tc.addr, tc.audience, tc.open, tc.src, ok)
+		h, err := protect(tc.addr, tc.audience, tc.open, tc.private, ok)
 		if (err == nil) != tc.starts {
 			t.Errorf("%+v: err = %v", tc, err)
 			continue

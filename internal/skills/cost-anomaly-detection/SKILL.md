@@ -35,4 +35,4 @@ A resource key looks like `kind/workspace/name (id)`. Usage without a resource h
 Call these candidate causes and give the user the check that would confirm one. Never state a cause as fact from cost data alone. When nothing in the result points to a cause, write "cause unknown" and the check.
 
 ## 4. Report
-One line with the evaluated day and total impact, then a table: scope, cost, baseline, change, candidate cause. End with one prevention step, such as a budget alert, a compute policy or an owner tag.
+One line with the evaluated day, the number of findings (`anomaly_count`) and the largest one, then a table: scope, cost, baseline, change, candidate cause. End with one prevention step, such as a budget alert, a compute policy or an owner tag.
