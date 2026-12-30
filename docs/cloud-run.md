@@ -8,7 +8,7 @@ IAP signs users in before a request reaches the service. The agent then checks t
 Pin a release tag and its commit. Do not build from a branch.
 
 ```bash
-VERSION=v0.1.1
+VERSION=v0.1.2
 docker build -f deploy/Dockerfile --build-arg VERSION="$VERSION" -t IMAGE .
 ```
 
