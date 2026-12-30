@@ -24,7 +24,7 @@ import (
 
 var version = "v0.1.0-dev"
 
-const openHelp = "Listen on the network without a login; not possible with live billing data"
+const openHelp = "Listen on the network without a login: everyone who can reach the server can use the model at your cost; not possible with live billing data or Databricks models"
 
 func main() {
 	root := &cobra.Command{
@@ -60,14 +60,15 @@ func live(cfg agent.Config) (*costdata.Live, error) {
 
 // protect adds the access checks. The HTTP endpoints have no login of their own, so they are served
 // only to this machine or behind Identity-Aware Proxy: anyone else who can reach the server could use
-// its model budget and Databricks credentials. The open flag allows it for a server without billing data.
-func protect(addr, iapAudience string, open bool, src *costdata.Live, h http.Handler) (http.Handler, error) {
+// its model budget and Databricks credentials. The open flag allows it
+// unless the server is private: it reads billing data or calls models with Databricks credentials.
+func protect(addr, iapAudience string, open, private bool, h http.Handler) (http.Handler, error) {
 	if iapAudience != "" {
 		if err := netguard.CheckIAPAudience(iapAudience); err != nil {
 			return nil, err
 		}
 		h = netguard.RequireIAP(iapAudience, h)
-	} else if !netguard.IsLoopback(addr) && (src != nil || !open) {
+	} else if !netguard.IsLoopback(addr) && (private || !open) {
 		return nil, fmt.Errorf("refusing to listen on %s without a login: use 127.0.0.1, or put Identity-Aware Proxy in front and set FINOPS_IAP_AUDIENCE", addr)
 	}
 	return netguard.Protect(addr, h), nil
@@ -75,16 +76,17 @@ func protect(addr, iapAudience string, open bool, src *costdata.Live, h http.Han
 
 // listenAndServe serves until ctx is done, then gives running requests five seconds to finish.
 func listenAndServe(ctx context.Context, addr string, h http.Handler) error {
-	srv := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
-	go func() {
-		<-ctx.Done()
-		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(shutCtx)
-	}()
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	srv := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	failed := make(chan error, 1)
+	go func() { failed <- srv.ListenAndServe() }()
+	select {
+	case err := <-failed:
 		return err
+	case <-ctx.Done():
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(ctx)
 	return nil
 }
 
@@ -116,7 +118,7 @@ func newServeCmd() *cobra.Command {
 				return err
 			}
 
-			handler, err := protect(addr, cfg.IAPAudience, open, src, webSrv)
+			handler, err := protect(addr, cfg.IAPAudience, open, src != nil || cfg.Provider == agent.ProviderDatabricks, webSrv)
 			if err != nil {
 				return err
 			}
@@ -164,8 +166,8 @@ func newMCPCmd() *cobra.Command {
 				return mcpserver.RunStdio(ctx, srv)
 			case "http":
 				mux := http.NewServeMux()
-				mux.Handle("/mcp", mcpserver.HTTPHandler(srv))
-				handler, err := protect(addr, cfg.IAPAudience, open, src, mux)
+				mux.Handle("/mcp", web.MCPHandler(srv))
+				handler, err := protect(addr, cfg.IAPAudience, open, src != nil, mux)
 				if err != nil {
 					return err
 				}
@@ -227,7 +229,7 @@ func newAskCmd() *cobra.Command {
 				return err
 			}
 
-			err = rt.RunTurn(ctx, "cli-user", cliSession, args[0], func(ev agent.TurnEvent) {
+			err = rt.RunTurn(ctx, cliSession, "ask", args[0], func(ev agent.TurnEvent) {
 				switch ev.Type {
 				case "delta":
 					fmt.Print(ev.Text)

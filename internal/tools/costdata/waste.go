@@ -46,22 +46,28 @@ type WasteCheck struct {
 	Reason   string         `json:"reason,omitempty"`
 	Examined int            `json:"examined"` // objects with cost in the period
 	Total    int            `json:"finding_count"`
+	Counts   map[string]int `json:"problem_counts,omitempty"` // one object can have several problems
 	Findings []WasteFinding `json:"findings"`
 }
 
 type WasteFinding struct {
 	Entity      string             `json:"entity"`
-	Problem     string             `json:"problem"`
+	Problems    []WasteProblem     `json:"problems"`
 	CostInScope float64            `json:"cost_in_scope"` // all cost of the entity, not a saving
 	Evidence    map[string]float64 `json:"evidence,omitempty"`
+}
+
+type WasteProblem struct {
+	Code string `json:"code"`
+	Text string `json:"text"`
 }
 
 type wasteRule struct {
 	id   string
 	kind string // of the objects, as in resourceExpr
 	sql  string // {filter} limits a table to the chosen workspaces
-	// assess returns an empty problem for an object that is fine.
-	assess func(r wasteRow) (problem string, evidence map[string]float64)
+	// assess returns no problem for an object that is fine.
+	assess func(r wasteRow) (problems []WasteProblem, evidence map[string]float64)
 }
 
 type wasteRow map[string]string
@@ -138,16 +144,16 @@ WHERE t.cost > 0`,
 SELECT s.workspace_id, s.cluster_id AS id, s.cost, COALESCE(c.auto_termination_minutes, 0) AS auto_termination_minutes
 FROM spend AS s JOIN clusters AS c ON c.workspace_id = s.workspace_id AND c.cluster_id = s.cluster_id
 WHERE s.cost > 0`,
-		assess: func(r wasteRow) (string, map[string]float64) {
+		assess: func(r wasteRow) ([]WasteProblem, map[string]float64) {
 			stop := r.num("auto_termination_minutes")
 			evidence := map[string]float64{"auto_termination_minutes": stop}
 			switch {
 			case stop == 0:
-				return "the cluster never stops by itself", evidence
+				return []WasteProblem{{"never_stops", "the cluster never stops by itself"}}, evidence
 			case stop > clusterStopMinutes:
-				return fmt.Sprintf("the cluster stops only after %g idle minutes", stop), evidence
+				return []WasteProblem{{"stops_late", fmt.Sprintf("the cluster stops only after %g idle minutes", stop)}}, evidence
 			}
-			return "", nil
+			return nil, nil
 		},
 	},
 	{
@@ -164,11 +170,11 @@ WHERE s.cost > 0`,
 SELECT s.workspace_id, s.cluster_id AS id, s.cost, COALESCE(j.jobs, 0) AS jobs, COALESCE(j.job_runs, 0) AS job_runs
 FROM spend AS s LEFT JOIN jobs AS j ON j.workspace_id = s.workspace_id AND j.cluster_id = s.cluster_id
 WHERE s.cost > 0`,
-		assess: func(r wasteRow) (string, map[string]float64) {
+		assess: func(r wasteRow) ([]WasteProblem, map[string]float64) {
 			if !(r.num("job_runs") > 0) {
-				return "", nil
+				return nil, nil
 			}
-			return "scheduled jobs run on all-purpose compute, which has a higher DBU price than job compute; the cost also includes interactive work",
+			return []WasteProblem{{"jobs_on_all_purpose", "scheduled jobs run on all-purpose compute, which has a higher DBU price than job compute; the cost also includes interactive work"}},
 				map[string]float64{"jobs": r.num("jobs"), "job_runs": r.num("job_runs")}
 		},
 	},
@@ -187,17 +193,17 @@ SELECT s.workspace_id, s.job_id AS id, SUM(s.cost) AS cost, COUNT(*) AS runs,
   SUM(r.failed) AS failed_runs, SUM(IF(r.failed = 1, s.cost, 0)) AS failed_cost
 FROM spend AS s JOIN results AS r ON r.workspace_id = s.workspace_id AND r.job_id = s.job_id AND r.run_id = s.run_id
 GROUP BY 1, 2 HAVING SUM(s.cost) > 0`,
-		assess: func(r wasteRow) (string, map[string]float64) {
+		assess: func(r wasteRow) ([]WasteProblem, map[string]float64) {
 			if !(r.num("failed_cost") >= 0.01) {
-				return "", nil
+				return nil, nil
 			}
-			return "runs failed after they used paid compute",
+			return []WasteProblem{{"failed_runs", "runs failed after they used paid compute"}},
 				map[string]float64{"failed_runs": r.num("failed_runs"), "runs": r.num("runs"), "failed_run_cost": r.num("failed_cost")}
 		},
 	},
 }
 
-func assessWarehouse(r wasteRow) (string, map[string]float64) {
+func assessWarehouse(r wasteRow) ([]WasteProblem, map[string]float64) {
 	stop, limit := r.num("auto_stop_minutes"), float64(classicStopMinutes)
 	if r["warehouse_type"] == "SERVERLESS" {
 		limit = serverlessStopMinutes
@@ -207,18 +213,18 @@ func assessWarehouse(r wasteRow) (string, map[string]float64) {
 		"auto_stop_minutes": stop, "running_minutes": running, "query_minutes": busy,
 		"queries": r.num("queries"), "cost_of_hours_without_queries": r.num("idle_cost"),
 	}
-	var problems []string
+	var problems []WasteProblem
 	switch {
 	case stop == 0:
-		problems = append(problems, "the warehouse never stops by itself")
+		problems = append(problems, WasteProblem{"never_stops", "the warehouse never stops by itself"})
 	case stop > limit:
-		problems = append(problems, fmt.Sprintf("the warehouse stops only after %g idle minutes; the default for this type is %g", stop, limit))
+		problems = append(problems, WasteProblem{"stops_late", fmt.Sprintf("the warehouse stops only after %g idle minutes; the default for this type is %g", stop, limit)})
 	}
 	if running >= minRunningMinutes && busy/running*100 < lowUsePct {
 		evidence["query_share_pct_at_most"] = finops.Pct(busy, running)
-		problems = append(problems, "queries ran for only a small part of the running time")
+		problems = append(problems, WasteProblem{"mostly_idle", "queries ran for only a small part of the running time"})
 	}
-	return strings.Join(problems, "; "), evidence
+	return problems, evidence
 }
 
 // Waste runs all checks at the same time. One failed check does not hide the others.
@@ -270,16 +276,19 @@ func (s *Service) Waste(ctx context.Context, in WasteInput) (*WasteOutput, error
 			"Virtual machines of classic compute are billed by the cloud provider and are not in these costs."),
 	}
 	for i, rule := range wasteRules {
-		c := WasteCheck{ID: rule.id, Status: finops.StatusReady, Findings: []WasteFinding{}, Examined: len(results[i])}
+		c := WasteCheck{ID: rule.id, Status: finops.StatusReady, Findings: []WasteFinding{}, Examined: len(results[i]), Counts: map[string]int{}}
 		if errs[i] != nil {
 			c.Status, c.Reason = finops.StatusUnavailable, errs[i].Error()
 		} else if c.Examined == 0 {
 			c.Reason = "no object of this type had a cost in the period"
 		}
 		for _, r := range results[i] {
-			problem, evidence := rule.assess(r)
-			if problem == "" {
+			problems, evidence := rule.assess(r)
+			if len(problems) == 0 {
 				continue
+			}
+			for _, p := range problems {
+				c.Counts[p.Code]++
 			}
 			for k, v := range evidence {
 				if math.IsNaN(v) {
@@ -289,8 +298,8 @@ func (s *Service) Waste(ctx context.Context, in WasteInput) (*WasteOutput, error
 				}
 			}
 			c.Findings = append(c.Findings, WasteFinding{
-				Entity:  namedResource(names, rule.kind+"/"+r["workspace_id"]+"/"+r["id"]),
-				Problem: problem, CostInScope: finops.Round2(wasteRow(r).num("cost")), Evidence: evidence,
+				Entity:   namedResource(names, rule.kind+"/"+r["workspace_id"]+"/"+r["id"]),
+				Problems: problems, CostInScope: finops.Round2(wasteRow(r).num("cost")), Evidence: evidence,
 			})
 		}
 		sort.SliceStable(c.Findings, func(a, b int) bool { return c.Findings[a].CostInScope > c.Findings[b].CostInScope })

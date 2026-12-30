@@ -3,9 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
   <title>Databricks FinOps Agent</title>
-  <script nonce="{{.Nonce}}" src="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js" integrity="sha384-pPi0zxBAoDu6+JXW/C68UZLvBUUtU+7zonhif43rqj7pxsGyqyqzcian2Rj37Rss" crossorigin="anonymous"></script>
-  <script nonce="{{.Nonce}}" src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js" integrity="sha384-H+hy9ULve6xfxRkWIh/YOtvDdpXgV2fmAGQkIDTxIgZwNoaoBal14Di2YTMR6MzR" crossorigin="anonymous"></script>
   <style>
     :root {
       color-scheme: dark;
@@ -392,6 +391,8 @@
     </aside>
   </div>
 
+  <script nonce="{{.Nonce}}" src="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js" integrity="sha384-pPi0zxBAoDu6+JXW/C68UZLvBUUtU+7zonhif43rqj7pxsGyqyqzcian2Rj37Rss" crossorigin="anonymous"></script>
+  <script nonce="{{.Nonce}}" src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js" integrity="sha384-H+hy9ULve6xfxRkWIh/YOtvDdpXgV2fmAGQkIDTxIgZwNoaoBal14Di2YTMR6MzR" crossorigin="anonymous"></script>
   <script nonce="{{.Nonce}}">
     const messagesEl = document.getElementById('messages');
     const welcomeEl = document.getElementById('welcome');
@@ -401,6 +402,8 @@
     const sendBtn = document.getElementById('sendBtn');
     const filePillsEl = document.getElementById('filePills');
 
+    // Every open page is its own chat, so answers in two tabs never mix.
+    const chatId = crypto.randomUUID();
     let toolCount = 0;
     const evNodes = {};
 
@@ -511,6 +514,7 @@
 
     // Answers can quote resource names and labels written by other people, so raw HTML stays text,
     // images are never loaded (they could send data out), and only web links are clickable.
+    // A label can name another site than the link, so the real one stands after it.
     // Line breaks and bold or italic tags without attributes are the only HTML let through.
     marked.use({
       renderer: {
@@ -520,8 +524,10 @@
         image({ text }) { return escapeHtml(text); },
         link({ href, tokens }) {
           const label = this.parser.parseInline(tokens);
-          return /^https?:\/\//i.test(href)
-            ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
+          if (!/^https?:\/\//i.test(href) || !URL.canParse(href)) return label;
+          const host = new URL(href).host;
+          const plain = label === escapeHtml(href);
+          return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>${plain ? '' : ` (${escapeHtml(host)})`}`;
         },
       },
     });
@@ -553,7 +559,7 @@
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: text }),
+          body: JSON.stringify({ message: text, chat_id: chatId }),
         });
 
         if (!res.ok) {

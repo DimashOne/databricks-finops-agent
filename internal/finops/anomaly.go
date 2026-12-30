@@ -1,6 +1,7 @@
 package finops
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"math"
@@ -276,11 +277,7 @@ func DetectAnomalies(rows []CostRow, opts AnomalyOptions) (AnomalyResult, error)
 		if a.ObservedDays != b.ObservedDays {
 			return a.ObservedDays < b.ObservedDays
 		}
-		if a.Dimension != b.Dimension {
-			return specificity(a.Dimension) < specificity(b.Dimension) ||
-				specificity(a.Dimension) == specificity(b.Dimension) && a.Dimension < b.Dimension
-		}
-		return a.Value < b.Value
+		return compareScope(a.Scope, b.Scope) < 0
 	})
 
 	switch {
@@ -429,11 +426,11 @@ func lessByImpact(a, b Anomaly) bool {
 	if a.Impact != b.Impact {
 		return a.Impact > b.Impact
 	}
-	if sa, sb := specificity(a.Dimension), specificity(b.Dimension); sa != sb {
-		return sa < sb
-	}
-	if a.Dimension != b.Dimension {
-		return a.Dimension < b.Dimension
-	}
-	return a.Value < b.Value
+	return compareScope(a.Scope, b.Scope) < 0
+}
+
+// compareScope puts the most specific scope first.
+func compareScope(a, b Scope) int {
+	return cmp.Or(cmp.Compare(specificity(a.Dimension), specificity(b.Dimension)),
+		cmp.Compare(a.Dimension, b.Dimension), cmp.Compare(a.Value, b.Value))
 }

@@ -12,6 +12,7 @@ description: Playbook for lowering and governing Databricks cost. Use before rec
 
 ## 2. Read check_compute_waste
 - Every check has its own status. `unavailable` means not checked, usually because of a missing grant. Say so; it is not a clean result.
+- `finding_count` is the number of objects with a problem, and `problem_counts` the number per kind of problem. One object can have several. Quote these counts; do not count the list, which can be cut.
 - `cost_in_scope` is all the cost of the object. It is not a saving, and costs of different checks overlap.
 - `warehouse_idle`: `cost_of_hours_without_queries` is measured: no query of the warehouse overlapped these billing hours. `query_share_pct_at_most` is an upper limit, because overlapping queries are counted several times. A low share means the warehouse mostly waits.
 - `jobs_on_all_purpose`: the cost includes interactive work on the same cluster. The system tables do not say how much of it belongs to the jobs.

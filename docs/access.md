@@ -26,6 +26,9 @@ GRANT USE SCHEMA ON SCHEMA system.billing TO `finops-readers`;
 GRANT SELECT ON TABLE system.billing.usage TO `finops-readers`;
 GRANT SELECT ON TABLE system.billing.list_prices TO `finops-readers`;
 
+-- Only for FINOPS_COST_BASIS=effective (Beta, an account admin enables the table first).
+GRANT SELECT ON TABLE system.billing.cost TO `finops-readers`;
+
 -- Names and waste checks. Without them the agent shows IDs and marks the checks as unavailable.
 GRANT USE SCHEMA ON SCHEMA system.access TO `finops-readers`;
 GRANT SELECT ON TABLE system.access.workspaces_latest TO `finops-readers`;

@@ -169,7 +169,7 @@ func (s *Service) Allocation(ctx context.Context, sessionID string, in Allocatio
 	if err != nil {
 		return nil, err
 	}
-	res, err := finops.Allocate(rows, in.TagKey, nil)
+	res, err := finops.Allocate(rows, in.TagKey)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +204,7 @@ func (s *Service) load(ctx context.Context, sessionID string, in SourceInput, fi
 		if err != nil {
 			return nil, data, err
 		}
-		up, err := fromDataset(ds, in.CostColumn, in.WorkspaceIDs)
+		up, err := fromDataset(ds, in.CostColumn, in.WorkspaceIDs, slices.Contains(fields, "tags"))
 		if err != nil {
 			return nil, data, err
 		}
